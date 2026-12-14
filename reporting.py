@@ -5,7 +5,7 @@ from collections.abc import Iterable
 import csv
 from datetime import datetime, timezone
 import html
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from i18n import level_label, normalize_lang, tr
 from scanner import Entry
@@ -30,10 +30,11 @@ def _selected_entries(entries: list[Entry], indices: Iterable[int]) -> list[Entr
 
 
 def _safe_basename(archive_name: str | Path | None) -> str:
-    """Strip any local directory components to prevent leaking personal paths."""
+    """Strip any local directory components (POSIX or Windows) to prevent leaking personal paths."""
     if not archive_name:
         return "-"
-    return Path(str(archive_name)).name or "-"
+    normalized = str(archive_name).replace("\\", "/")
+    return PurePosixPath(normalized).name or "-"
 
 
 def build_text_report(

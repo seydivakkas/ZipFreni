@@ -416,8 +416,9 @@ class MainAndReportingTests(unittest.TestCase):
             Entry("fiyat.xlsx", 2048, "review", ("Muhtemel ticari bilgi",)),
         ]
         secret_local_path = r"C:\Users\private_user_name\Desktop\secret_client\delivery.zip"
+        posix_local_path = "/home/private_user_name/secret_client/delivery.zip"
         html_doc = build_html_report(entries, {0, 1}, archive_name=secret_local_path, profile_name="Genel", lang="tr")
-        md_doc = build_markdown_report(entries, {0, 1}, archive_name=secret_local_path, profile_name="Genel", lang="tr")
+        md_doc = build_markdown_report(entries, {0, 1}, archive_name=posix_local_path, profile_name="Genel", lang="tr")
 
         # XSS escaped in HTML
         self.assertNotIn("<script>alert(1)</script>", html_doc)
