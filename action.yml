@@ -1,0 +1,141 @@
+name: 'ZipFreni Delivery Check'
+description: 'Read-only, zero-dependency ZIP/TAR metadata inspection before shipping release archives.'
+author: 'seydivakkas'
+
+branding:
+  icon: 'shield'
+  color: 'red'
+
+inputs:
+  archive:
+    description: 'Path to the ZIP or TAR archive to inspect.'
+    required: true
+  profile:
+    description: 'Delivery rule profile (general, architecture, software, pdf_and_images, or custom).'
+    required: false
+    default: 'software'
+  lang:
+    description: 'Output language (tr or en).'
+    required: false
+    default: 'en'
+  rules-file:
+    description: 'Optional path to a custom rules.json file.'
+    required: false
+    default: ''
+  ignore-file:
+    description: 'Optional path to a .zipfreniignore file.'
+    required: false
+    default: ''
+  nested-depth:
+    description: 'Depth limit for nested ZIP metadata inspection (0-3; default 0 = disabled).'
+    required: false
+    default: '0'
+  fail-on:
+    description: 'Fail threshold: "any" (critical + review) or "high" (critical only).'
+    required: false
+    default: 'any'
+  report-markdown:
+    description: 'Optional output path for a Markdown summary report.'
+    required: false
+    default: ''
+  report-html:
+    description: 'Optional output path for a single-page HTML report.'
+    required: false
+    default: ''
+
+outputs:
+  total:
+    description: 'Total scanned entries.'
+    value: ${{ steps.scan.outputs.total }}
+  high:
+    description: 'Critical warning count.'
+    value: ${{ steps.scan.outputs.high }}
+  review:
+    description: 'Review warning count.'
+    value: ${{ steps.scan.outputs.review }}
+  clean:
+    description: 'Clean entry count.'
+    value: ${{ steps.scan.outputs.clean }}
+  ignored:
+    description: 'Entries suppressed by .zipfreniignore.'
+    value: ${{ steps.scan.outputs.ignored }}
+  exit-code:
+    description: 'Scanner exit code (0=clean, 1=warnings, 2=error).'
+    value: ${{ steps.scan.outputs.exit_code }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Run ZipFreni metadata scan
+      id: scan
+      shell: bash
+      env:
+        ZF_ACTION_PATH: ${{ github.action_path }}
+        ZF_ARCHIVE: ${{ inputs.archive }}
+        ZF_PROFILE: ${{ inputs.profile }}
+        ZF_LANG: ${{ inputs.lang }}
+        ZF_RULES: ${{ inputs.rules-file }}
+        ZF_IGNORE: ${{ inputs.ignore-file }}
+        ZF_NESTED: ${{ inputs.nested-depth }}
+        ZF_FAIL_ON: ${{ inputs.fail-on }}
+        ZF_REPORT_MD: ${{ inputs.report-markdown }}
+        ZF_REPORT_HTML: ${{ inputs.report-html }}
+      run: |
+        PYTHON_BIN="python3"
+        if ! command -v "$PYTHON_BIN" >/dev/null 2>&1; then
+          PYTHON_BIN="python"
+        fi
+        "$PYTHON_BIN" - <<'PY'
+        import json, os, subprocess, sys
+        from pathlib import Path
+
+        action_dir = Path(os.environ["ZF_ACTION_PATH"])
+        scanner = action_dir / "scanner.py"
+        cmd = [
+            sys.executable,
+            str(scanner),
+            os.environ["ZF_ARCHIVE"],
+            "--profile", os.environ["ZF_PROFILE"],
+            "--lang", os.environ["ZF_LANG"],
+            "--nested-depth", os.environ["ZF_NESTED"],
+            "--fail-on", os.environ["ZF_FAIL_ON"],
+            "--json",
+        ]
+        if os.environ.get("ZF_RULES"):
+            cmd += ["--rules", os.environ["ZF_RULES"]]
+        if os.environ.get("ZF_IGNORE"):
+            cmd += ["--ignore", os.environ["ZF_IGNORE"]]
+        md_path = os.environ.get("ZF_REPORT_MD") or str(Path(os.environ.get("RUNNER_TEMP", ".")) / "zipfreni_summary.md")
+        cmd += ["--report-md", md_path]
+        if os.environ.get("ZF_REPORT_HTML"):
+            cmd += ["--report-html", os.environ["ZF_REPORT_HTML"]]
+
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", check=False)
+        if proc.stdout:
+            print(proc.stdout)
+        if proc.stderr:
+            print(proc.stderr, file=sys.stderr)
+
+        data = {}
+        try:
+            data = json.loads(proc.stdout)
+        except Exception:
+            pass
+
+        gh_out = os.environ.get("GITHUB_OUTPUT")
+        if gh_out:
+            with open(gh_out, "a", encoding="utf-8") as f:
+                f.write(f"total={data.get('total', 0)}\n")
+                f.write(f"high={data.get('high', 0)}\n")
+                f.write(f"review={data.get('review', 0)}\n")
+                f.write(f"clean={data.get('clean', 0)}\n")
+                f.write(f"ignored={data.get('ignored', 0)}\n")
+                f.write(f"exit_code={proc.returncode}\n")
+
+        gh_summary = os.environ.get("GITHUB_STEP_SUMMARY")
+        if gh_summary and Path(md_path).is_file():
+            with open(gh_summary, "a", encoding="utf-8") as f:
+                f.write(Path(md_path).read_text(encoding="utf-8") + "\n")
+
+        raise SystemExit(proc.returncode)
+        PY

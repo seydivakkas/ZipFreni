@@ -1,0 +1,48 @@
+name: Tests
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+        python: ['3.11', '3.12', '3.13']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Syntax check
+        run: python -m py_compile i18n.py reporting.py scanner.py main.py build.py examples/generate.py tests/test_scanner.py
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+      - name: CLI smoke test (clean ZIP & TAR.GZ)
+        run: |
+          python scanner.py examples/clean_delivery.zip --profile pdf_and_images --lang en --json
+          python scanner.py examples/sample_delivery.tar.gz --profile pdf_and_images --lang tr --json
+
+  action-smoke:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Test reusable GitHub Action on clean archive
+        uses: ./
+        with:
+          archive: examples/clean_delivery.zip
+          profile: pdf_and_images
+          lang: en
+          fail-on: any
